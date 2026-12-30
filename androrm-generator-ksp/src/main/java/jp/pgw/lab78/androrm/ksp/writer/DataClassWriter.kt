@@ -48,6 +48,16 @@ class DataClassWriter(
         normalProps: List<GeneratedProperty>,
         functionProps: List<GeneratedProperty>,
         interfaces: List<TypeName>
+    ) = write(classNameFQN, tableAnnotationSpec, normalProps, functionProps, interfaces, Dependencies.ALL_FILES)
+
+    /** 生成元を把握しているプロセッサから受け取った依存関係を、生成ファイルごとに登録する。 */
+    internal fun write(
+        classNameFQN: ClassName,
+        tableAnnotationSpec: AnnotationSpec,
+        normalProps: List<GeneratedProperty>,
+        functionProps: List<GeneratedProperty>,
+        interfaces: List<TypeName>,
+        dependencies: Dependencies,
     ) {
         logTraceEntered(classNameFQN, tableAnnotationSpec, normalProps, functionProps, interfaces)
         // コンストラクタのプロパティは、通常のプロパティと関数プロパティを結合したリストとする
@@ -55,7 +65,7 @@ class DataClassWriter(
         val propertySpecs = constructorProps.map { it.propertySpec }
         // データクラスのコードを生成する
         val file = codeGenerator.createNewFile(
-            dependencies = Dependencies(false),
+            dependencies = dependencies,
             packageName = classNameFQN.packageName,
             fileName = classNameFQN.simpleName
         )

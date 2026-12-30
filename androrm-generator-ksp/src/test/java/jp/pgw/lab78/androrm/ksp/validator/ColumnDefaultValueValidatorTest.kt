@@ -3,7 +3,6 @@ package jp.pgw.lab78.androrm.ksp.validator
 import com.google.devtools.ksp.processing.KSPLogger
 import com.google.devtools.ksp.processing.SymbolProcessorEnvironment
 import com.google.devtools.ksp.symbol.*
-import jp.pgw.lab78.androrm.common.Constants.DIRECTORY_DELIMITER
 import jp.pgw.lab78.androrm.common.annotation.ColumnProjection
 import jp.pgw.lab78.androrm.common.database.annotation.Column
 import jp.pgw.lab78.androrm.ksp.Constants.COLUMN_DEFAULT_VALUE
@@ -11,12 +10,18 @@ import jp.pgw.lab78.androrm.ksp.logging.CreateLogger
 import jp.pgw.lab78.androrm.ksp.projectoin.ProjectionDefinition
 import jp.pgw.lab78.androrm.ksp.resolver.KspColumnAnnotationResolver
 import org.junit.jupiter.api.Assertions.*
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Tag
+import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.Arguments.arguments
 import org.junit.jupiter.params.provider.MethodSource
 import org.mockito.kotlin.*
+import java.nio.file.Files
+import java.nio.file.Path
 import java.util.stream.Stream
 
 /**
@@ -26,6 +31,9 @@ import java.util.stream.Stream
  * @since 2026-06-13
  */
 class ColumnDefaultValueValidatorTest {
+
+    @TempDir
+    lateinit var directory: Path
 
     private lateinit var target: ColumnDefaultValueValidator
     private lateinit var mockKspLogger: KSPLogger
@@ -186,7 +194,7 @@ class ColumnDefaultValueValidatorTest {
         val mockProcessor = mock<SymbolProcessorEnvironment>()
         mockKspLogger = mock<KSPLogger>()
         whenever(mockProcessor.logger).thenReturn(mockKspLogger)
-        whenever(mockProcessor.options).thenReturn(mapOf("androrm.moduleDir" to "build${DIRECTORY_DELIMITER}test-module"))
+        whenever(mockProcessor.options).thenReturn(mapOf("androrm.moduleDir" to directory.toString()))
         CreateLogger.initialize(mockProcessor)
         target =
             ColumnDefaultValueValidator(columnAnnotationResolver = KspColumnAnnotationResolver())
@@ -252,15 +260,26 @@ class ColumnDefaultValueValidatorTest {
 
         val result = target.validate(classDecl, definition)
         assertFalse(result, caseName)
-        verify(mockKspLogger, atLeastOnce()).error(
-            check<String> { message ->
-                assertTrue(message.contains("Invalid @Column(defaultValue"), caseName)
-                assertTrue(message.contains(PROPERTY_NAME), caseName)
-                assertTrue(message.contains(typeName), caseName)
-                assertTrue(message.contains(defaultValue), caseName)
-            },
-            anyOrNull(),
-        )
+        val expected = "[AndrORM-KSP] ERROR: Invalid @Column(defaultValue). " +
+                "property='$PROPERTY_NAME', type='$typeName', nullable=$nullable, source='$TEST_CLASS_NAME'."
+        verify(mockKspLogger).error(expected)
+        assertEquals(listOf(expected), Files.readAllLines(directory.resolve("build/logs/AndrORM_KSP.log")), caseName)
+    }
+
+    /** テストごとに出力先を閉じ、次の診断と混在させない。 */
+    @AfterEach
+    fun closeLogger() {
+        CreateLogger.logger.close()
+    }
+
+    /** 開発用の詳細ログには不正な既定値を残し、定義の誤りを追跡できるようにする。 */
+    @Tag("developmentKsp")
+    @Test
+    fun developmentLogIncludesInvalidDefault() {
+        val property = propertyDeclarationOf(PROPERTY_NAME, TYPE_INT, false, "private-column-value")
+        assertFalse(target.validate(classDeclarationOf(property), projectionDefinitionOf()))
+        val lines = Files.readAllLines(directory.resolve("build/logs/AndrORM_KSP.log"))
+        assertTrue(lines.any { it.contains("ERROR:") && it.contains("private-column-value") })
     }
 
     /**

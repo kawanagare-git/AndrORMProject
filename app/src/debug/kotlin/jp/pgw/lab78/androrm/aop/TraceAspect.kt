@@ -1,5 +1,6 @@
 package jp.pgw.lab78.androrm.aop
 
+import android.util.Log
 import jp.pgw.lab78.androrm.common.Constants.ARGUMENT_DELIMITER
 import jp.pgw.lab78.androrm.common.Constants.LogPhase
 import jp.pgw.lab78.androrm.common.Constants.LogPhase.*
@@ -19,6 +20,10 @@ import org.aspectj.lang.ProceedingJoinPoint
 import org.aspectj.lang.annotation.Around
 import org.aspectj.lang.annotation.Aspect
 import org.aspectj.lang.reflect.MethodSignature
+import java.io.IOException
+import java.util.logging.Handler
+import java.util.logging.Level
+import java.util.logging.LogRecord
 import java.util.logging.Logger
 
 /**
@@ -42,10 +47,43 @@ class TraceAspect {
 
         /** ログインスタンス */
         private val logger: Logger by lazy {
-            APP.create(
-                minLogLevel = TRACE,
-                logFileSuffix = "AOP"
-            )
+            try {
+                APP.create(
+                    minLogLevel = TRACE,
+                    logFileSuffix = "AOP"
+                )
+            } catch (cause: IOException) {
+                createAndroidLogger(cause)
+            } catch (cause: SecurityException) {
+                createAndroidLogger(cause)
+            }
+        }
+
+        /** 端末でファイルを開けない場合は、引数・戻り値・例外の詳細を Logcat に渡さない。 */
+        private fun createAndroidLogger(cause: Exception): Logger {
+            val tag = "AndrORM-AOP"
+            Log.w(tag, "ファイル出力不可。メソッドの開始・終了のみを出力します（${cause.javaClass.simpleName}）")
+            return Logger.getLogger("app-AOP").apply {
+                useParentHandlers = false
+                level = Level.FINEST
+                addHandler(object : Handler() {
+                    /** INFO の開始・終了メッセージだけを出力する。 */
+                    override fun publish(record: LogRecord) {
+                        if (record.level == Level.INFO &&
+                            (record.message.startsWith("ENTERED: class=") ||
+                                record.message.startsWith("EXITING: class="))
+                        ) {
+                            Log.i(tag, record.message)
+                        }
+                    }
+
+                    /** Logcat はバッファを保持しない。 */
+                    override fun flush() = Unit
+
+                    /** 解放対象のファイルはない。 */
+                    override fun close() = Unit
+                })
+            }
         }
     }
 
@@ -65,6 +103,10 @@ class TraceAspect {
                 "!within(jp.pgw.lab78.androrm..*AjcClosure*)"
     )
     fun aroundLog(joinPoint: ProceedingJoinPoint): Any? {
+        // AndroidTest の停止指定は呼び出しごとに確認し、ロガーの初期化も行わない。
+        if (System.getProperty("androrm.logging.enabled") == "false") {
+            return joinPoint.proceed()
+        }
         // メソッド情報の取得
         val methodSignature = joinPoint.signature as MethodSignature
         val method = methodSignature.method

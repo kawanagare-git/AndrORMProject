@@ -22,7 +22,7 @@ import jp.pgw.lab78.androrm.ksp.projectoin.ProjectionDefinition
  * @author Masahiro Inoue
  * @since 2026-04-21
  */
-class InterfaceResolver() : LoggerLike by logger {
+class InterfaceResolver : LoggerLike by logger {
 
     /**
      * ## インターフェース解決用定数

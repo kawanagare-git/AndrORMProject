@@ -102,19 +102,34 @@ AndrORM は、Android／Kotlin で SQLite を扱う際に、SQL の可読性、�
 
 現在の基準は次のとおり。
 
-- Kotlin：1.9.24
-- Android Gradle Plugin：8.8.0
-- KSP：1.9.24-1.0.20
+- Gradle Wrapper：9.3.1（bin 配布版。公式の SHA-256 で配布 ZIP を検証する）
+- Kotlin：2.3.21
+- Android Gradle Plugin：8.13.2
+- KSP：2.3.16（KSP2。Gradle プラグインと symbol-processing-api は同じ版を使用）
+- Android Studio：AGP 8.13 対応版（2025.1.3 以降）
 - Java／JVM：17
 - compileSdk／targetSdk：34
 - minSdk：24
 - Unit Test：JUnit 5
 - AndroidTest：JUnit 4
-- detekt：1.23.6
+- detekt：1.23.8
+
+Kotlin・KSP・AGP 更新時は、JVM ターゲット 17 と既存の Entity 生成仕様を維持する。Gradle の設定、KSP の単体テスト、アプリ本体と AndroidTest の KSP 生成・コンパイルを確認し、生成コードの差分と端末テストの結果を別々に記録する。
+
+開発プロジェクトでは、Debug のクラスパス変更後にも生成 Entity が欠落しないよう、KSP の増分処理を無効にする。利用側プロジェクトの設定は変更しない。
 
 ### 4.2 モジュール設定に関する注意
 
 `settings.gradle.kts` には `:androrm-logging-ksp` の参照があるが、基準 ZIP 内には同モジュールのソースディレクトリが確認できない。ラデックは設定を削除・新設する前に、川流へ現状を確認すること。
+
+### 4.3 runtime の公開用 API ドキュメント
+
+- `androrm-runtime` の release 公開用 `-javadoc.jar` は、同モジュールの Dokka が生成する HTML から作成する。Android Gradle Plugin の `javaDocReleaseGeneration` は公開経路に含めない。
+- 公開するドキュメント JAR は 1 個とし、AAR、ソース JAR、公開座標、依存関係、署名および他モジュールの設定は維持する。
+
+### 4.4 detekt-rules の公開用 API ドキュメント
+
+- `androrm-detekt-rules` では、Dokka で Kotlin の公開宣言と KDoc から HTML を生成し、Maven の公開用 `-javadoc.jar` に収録する。ドキュメント JAR は 1 個とし、ルールの判定処理、本体 JAR、ソース JAR、公開座標、依存関係、署名設定は維持する。
 
 ---
 
@@ -273,6 +288,18 @@ KSP は次の順で処理する。
 - 関数プロパティ名は alias を camelCase に変換して生成すること。
 - 型推論ができない関数は `returnHint` を使用すること。
 - 生成ファイルの重複、同名クラス衝突、生成漏れを防止すること。
+
+#### 増分処理時の生成ファイルと入力元の対応
+
+- KSP で生成する各 Entity を、元の `@Projection`／`@Projections` 宣言を含むファイルと関連付ける。出力先の解決に `@EntityPackageInfo` を使う場合は、その候補ファイルも重複なく登録し、指定の追加・変更・削除を反映する。
+- 利用側で増分処理が有効でも、定義と無関係なソースの変更で生成 Entity が欠落しないこと。元の定義の変更・削除時には古い生成物を残さないこと。
+- 変更範囲は KSP の依存関係登録とそのテストに限る。既存のパッケージ解決規則、生成内容、SQL・バインド順、4.1 の設定方針は維持する。
+
+#### KSP1・KSP2 の列挙定数の解釈
+
+- `ProjectionArgumentParser` は `@FunctionProjection` の `function` と `returnHint` を、KSP1 の `KSType` と KSP2 の `KSClassDeclaration` のいずれからも同じ列挙定数に解決する。
+- `returnHint` の省略時は `AUTO` とし、未定義の列挙定数名は `IllegalArgumentException` とする。既存の `andrOrmSubPackage` の解釈、生成 Entity の仕様、SQL とバインド順は変更しない。
+- 単体テストで両形式の関数と戻り値型、既定値、未定義名、サブパッケージを確認する。
 
 ### 7.3 KSP 修正時の説明
 
@@ -792,6 +819,10 @@ List<Map<String, SelectEntity?>>
 - DEFAULT 値検証
 - ERROR／WARNING
 - 不正定義で生成しないこと
+- 生成元とパッケージ指定の依存関係を単体テストで確認する。増分処理を有効にした検証用プロジェクトでは、クリーンせずに利用側のみの編集、元定義の変更・削除、パッケージ指定の追加・変更・削除を順に検証する。
+- `PropsProcessorProvider` からの初期化を含め、`androrm.moduleDir` が未指定・空文字列・空白のみでも正しい Entity が生成されること、不正な定義では診断を通知し、ファイルを生成しないことを確認する。
+- `@Projections` の各出力にも生成元を登録し、複数の生成元や処理ラウンドの間で依存ファイルを取り違えないことを確認する。
+- ログの出力先を再設定した場合の分離、配布版での診断以外の出力抑止、開発版でのコンソール指定とファイルへの全レベル出力の独立性を検証する。
 
 ### 22.5 Android 結合テスト
 
@@ -890,16 +921,35 @@ List<Map<String, SelectEntity?>>
 
 実行していないタスクを「成功した」と報告してはならない。
 
+### 22.8 runtime の公開用 API ドキュメントの検証
+
+- ローカルで公開対象を確認し、Kotlin メタデータの互換性エラーがないこと、`-javadoc.jar` に索引と runtime の公開クラス（`Select`、`Insert` など）の API ページが含まれることを確認する。タスクの成功だけで判定しない。
+
+### 22.9 detekt-rules の公開用 API ドキュメントの検証
+
+- ローカルで公開対象の `-javadoc.jar` を開き、索引、`AndrOrmRuleSetProvider` と登録済みの各ルールの API ページ、日本語の KDoc 本文を確認する。マニフェストだけの JAR は不合格とする。
+
 ---
 
 ## 23. 静的解析・ログ要求
 
 - detekt 設定とカスタムルールを尊重する。
+- Gradle プラグイン、整形ルール、独自ルールの API とテスト用ライブラリは同じ detekt バージョンを使用する。更新時は独自ルールの単体テストと AndroidTest ソースの静的解析で、既存の検出条件を維持できることを確認する。
 - 修正対象外の警告を無断で抑止しない。
 - `@InfoLog`、`@TraceLog` と AspectJ の構成を理解せずに削除しない。
 - AndroidTest では必要に応じてファイルログを停止し、テスト結果を安定させる。
 - KSP ログ、APP ログ、DETEKT ログの責務を混在させない。
 - ログ追加で機密データや大量のバインド値を無制限に出力しない。
+
+### 23.1 KSP の開発用ログと配布版の診断
+
+- AndrORM の開発用 KSP と Maven Central に公開する KSP を区別する。利用アプリの Debug／Release や KSP オプションで配布版の制限を解除できないようにする。
+- 開発プロジェクトの app と AndroidTest では、既存の KSP ロガーを使用し、指定先のファイルに TRACE・DEBUG・INFO・WARN・ERROR をすべて記録する。メソッドの開始・終了、引数、結果、解析の詳細を含める。コンソールの表示レベルは `androrm.ksp.consoleLogLevel`（既定 WARN）で制御し、ファイルの記録を制限しない。
+- 配布版は利用者が修正に必要な ERROR・WARN だけを通知する。正常時は無出力とし、コンソールにもファイルにも内部トレース、引数一覧、戻り値、内部メソッド名やログの出力先パスを出さない。
+- 両版とも `androrm.moduleDir` が未指定・空文字列・空白のみならファイルを作成せず、エラー・警告は KSP に通知する。指定時のファイルはモジュール配下の `build/logs/AndrORM_KSP.log` とする。開発プロジェクトの AndroidTest では `build/logs/androidTest/AndrORM_KSP.log` を使用し、通常の KSP 実行と互いのログを上書きしない。
+- `@Column(defaultValue)` と `@MigrationDefault` の不正な既定値について、診断本文には対象の注釈、クラス、プロパティ、型、null 許容性を示す。既定値の原文は出力先を指定した開発用 KSP の詳細情報に限り、配布版のコンソール・ファイルには記録しない。
+- Entity の生成・検証条件、生成コード、SQL とバインド順、APP・DETEKT のログ仕様は変更しない。
+- テストでは開発用の全レベル記録、配布版の詳細ログ抑止、出力先の有無、不正な設定の診断に加え、通常と AndroidTest のログの共存、両注釈の既定値の原文が開発用の詳細情報に限られることを確認する。公開対象に開発用 JAR を含めない。
 
 ---
 

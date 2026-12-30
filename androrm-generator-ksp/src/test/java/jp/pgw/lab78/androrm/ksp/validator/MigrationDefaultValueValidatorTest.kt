@@ -10,21 +10,25 @@ import com.google.devtools.ksp.symbol.KSPropertyDeclaration
 import com.google.devtools.ksp.symbol.KSType
 import com.google.devtools.ksp.symbol.KSTypeReference
 import com.google.devtools.ksp.symbol.KSValueArgument
-import jp.pgw.lab78.androrm.common.Constants.DIRECTORY_DELIMITER
 import jp.pgw.lab78.androrm.common.database.annotation.MigrationDefault
 import jp.pgw.lab78.androrm.ksp.Constants.MIGRATION_DEFAULT_VALUE
 import jp.pgw.lab78.androrm.ksp.logging.CreateLogger
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Tag
+import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.api.Test
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
-import org.mockito.kotlin.check
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
+import java.nio.file.Files
+import java.nio.file.Path
 
 /**
  * ## MigrationDefault値KSP検証テスト
@@ -33,6 +37,9 @@ import org.mockito.kotlin.whenever
  * @since 2026-07-18
  */
 class MigrationDefaultValueValidatorTest {
+    @TempDir
+    lateinit var directory: Path
+
     private lateinit var target: MigrationDefaultValueValidator
     private lateinit var logger: KSPLogger
 
@@ -48,7 +55,7 @@ class MigrationDefaultValueValidatorTest {
         logger = mock()
         whenever(environment.logger).thenReturn(logger)
         whenever(environment.options).thenReturn(
-            mapOf("androrm.moduleDir" to "build${DIRECTORY_DELIMITER}test-module")
+            mapOf("androrm.moduleDir" to directory.toString())
         )
         CreateLogger.initialize(environment)
         target = MigrationDefaultValueValidator()
@@ -95,7 +102,7 @@ class MigrationDefaultValueValidatorTest {
 
     /**
      * ## 無効なBoolean既定値の検証
-     * ### 検証失敗時にEntity名、プロパティ名および値がログへ出力されることを確認する
+     * ### 検証失敗時に既定値を伏せてEntity名、プロパティ名と型を通知することを確認する
      * @author Masahiro Inoue
      * @since 2026-07-18
      */
@@ -104,14 +111,26 @@ class MigrationDefaultValueValidatorTest {
         val entity = entityOf(propertyOf("enabled", "kotlin.Boolean", "true"))
 
         assertFalse(target.validate(entity))
-        verify(logger).error(
-            check<String> { message ->
-                assertTrue(message.contains("MigrationEntity"))
-                assertTrue(message.contains("enabled"))
-                assertTrue(message.contains("true"))
-            },
-            anyOrNull(),
-        )
+        val expected = "[AndrORM-KSP] ERROR: Invalid @MigrationDefault. " +
+                "entity='test.MigrationEntity', property='enabled', type='kotlin.Boolean', nullable=false."
+        verify(logger).error(expected)
+        assertEquals(listOf(expected), Files.readAllLines(directory.resolve("build/logs/AndrORM_KSP.log")))
+    }
+
+    /** テストごとに出力先を閉じ、次の診断と混在させない。 */
+    @AfterEach
+    fun closeLogger() {
+        CreateLogger.logger.close()
+    }
+
+    /** 開発用の詳細ログには不正な既定値を残し、定義の誤りを追跡できるようにする。 */
+    @Tag("developmentKsp")
+    @Test
+    fun developmentLogIncludesInvalidDefault() {
+        val entity = entityOf(propertyOf("enabled", "kotlin.Boolean", "private-migration-value"))
+        assertFalse(target.validate(entity))
+        val lines = Files.readAllLines(directory.resolve("build/logs/AndrORM_KSP.log"))
+        assertTrue(lines.any { it.contains("ERROR:") && it.contains("private-migration-value") })
     }
 
     /**

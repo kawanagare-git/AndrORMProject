@@ -94,7 +94,7 @@ object LogUtils {
      * @since 2026-03-10
      */
     fun getMethodName(): String {
-        val stackTrace = Throwable().stackTrace
+        val stackTrace = Thread.currentThread().stackTrace
         val startIndex = stackTrace.indexOfLast { it.className.startsWith(packageName) } + 1
         val endIndex = stackTrace.lastIndex
         for (index in startIndex..endIndex) {

@@ -30,6 +30,7 @@ dependencies {
     testImplementation(libs.junit.jupiter.params)
     testImplementation("org.junit.platform:junit-platform-commons:1.10.2")
     testRuntimeOnly(libs.junit.jupiter.engine)
+    testRuntimeOnly(libs.junit.platform.launcher)
 
     testImplementation(libs.mockito.core)
 }

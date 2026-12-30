@@ -1,5 +1,10 @@
 // ＜androrm-runtime/build.gradle.kts＞
 
+import com.vanniktech.maven.publish.AndroidSingleVariantLibrary
+import org.gradle.api.component.AdhocComponentWithVariants
+import org.jetbrains.dokka.gradle.tasks.DokkaGeneratePublicationTask
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
 plugins {
     alias(libs.plugins.android.library)
     alias(libs.plugins.kotlin.android)
@@ -10,6 +15,12 @@ plugins {
 }
 group = providers.gradleProperty("andrormGroup").get()
 version = providers.gradleProperty("andrormVersion").get()
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
+    }
+}
 
 android {
     namespace = "jp.pgw.lab78.androrm.runtime"
@@ -27,10 +38,6 @@ android {
 
         // LocalDate／LocalTime／LocalDateTime対応
         isCoreLibraryDesugaringEnabled = true
-    }
-
-    kotlinOptions {
-        jvmTarget = "17"
     }
 
     /*
@@ -67,6 +74,7 @@ dependencies {
     // Unit Test：JUnit 5
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.jupiter.engine)
+    testRuntimeOnly(libs.junit.platform.launcher)
 
     // 既存JUnit 4テストとの互換
     testImplementation(libs.junit)
@@ -87,7 +95,34 @@ tasks.withType<Test>().configureEach {
         "-Dsun.stderr.encoding=UTF-8",
     )
 }
+
+// Android 標準の生成処理を経由せず、runtime の Dokka HTML だけを公開用 JAR に収録する。
+val javaDocReleaseJar by tasks.registering(Jar::class) {
+    archiveClassifier.set("javadoc")
+    from(tasks.named<DokkaGeneratePublicationTask>("dokkaGeneratePublicationHtml").flatMap { it.outputDirectory })
+}
+
+// Maven と Gradle Module Metadata の双方に、同じ Javadoc JAR を登録する。
+// 既存の release 用ドキュメントのバリアント名と属性を維持する。
+val releaseJavadocElements = configurations.create("releaseVariantReleaseJavaDocPublication") {
+    isCanBeResolved = false
+    isCanBeConsumed = true
+    attributes {
+        attribute(Category.CATEGORY_ATTRIBUTE, objects.named(Category.DOCUMENTATION))
+        attribute(DocsType.DOCS_TYPE_ATTRIBUTE, objects.named(DocsType.JAVADOC))
+        attribute(Bundling.BUNDLING_ATTRIBUTE, objects.named(Bundling.EXTERNAL))
+        attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_RUNTIME))
+    }
+    outgoing.artifact(javaDocReleaseJar)
+}
+components.withType<AdhocComponentWithVariants>().configureEach {
+    if (name == "release") {
+        addVariantsFromConfiguration(releaseJavadocElements) { mapToOptional() }
+    }
+}
+
 mavenPublishing {
+    configure(AndroidSingleVariantLibrary(variant = "release", sourcesJar = true, publishJavadocJar = false))
     publishToMavenCentral()
     signAllPublications()
     pom {

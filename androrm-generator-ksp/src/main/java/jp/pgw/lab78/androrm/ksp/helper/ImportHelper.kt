@@ -13,7 +13,7 @@ import jp.pgw.lab78.androrm.ksp.logging.CreateLogger.logger
  * @author Masahiro Inoue
  * @since 2026-02-26
  */
-class ImportHelper() : LoggerLike by logger {
+class ImportHelper : LoggerLike by logger {
     /**
      * ## インポート収集
      * ### コンストラクタのプロパティとインターフェースから必要なインポートを収集する

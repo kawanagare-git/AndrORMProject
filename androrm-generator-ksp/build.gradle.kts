@@ -32,7 +32,7 @@ subprojects {
     pluginManager.apply("io.gitlab.arturbosch.detekt")
 
     dependencies {
-        add("detektPlugins", "io.gitlab.arturbosch.detekt:detekt-formatting:1.23.6")
+        add("detektPlugins", "io.gitlab.arturbosch.detekt:detekt-formatting:1.23.8")
         add("detektPlugins", project(":androrm-detekt-rules"))
     }
 }
@@ -50,13 +50,39 @@ dependencies {
     testImplementation(kotlin("test"))
     testImplementation(libs.junit.jupiter.api)
     testRuntimeOnly(libs.junit.jupiter.engine)
+    testRuntimeOnly(libs.junit.platform.launcher)
     testImplementation(libs.junit.jupiter.params)
     testImplementation(libs.mockito.core)
     testImplementation(libs.mockito.kotlin)
 }
 
+// Maven 公開には従来の jar を使用する。開発専用 JAR は app からだけ明示的に参照する。
+val developmentJar by tasks.registering(Jar::class) {
+    destinationDirectory.set(layout.buildDirectory.dir("development"))
+    archiveClassifier.set("development")
+    from(sourceSets["main"].output)
+    manifest.attributes("AndrORM-KSP-Development" to "true")
+}
+
+configurations.create("developmentKsp") {
+    isCanBeConsumed = true
+    isCanBeResolved = false
+    extendsFrom(configurations.implementation.get(), configurations.runtimeOnly.get())
+    outgoing.artifact(developmentJar)
+}
+
+// 開発専用 JAR をテストのクラスパスに載せ、通常のテストと分離して検証する。
+val testDevelopmentLogging by tasks.registering(Test::class) {
+    group = "verification"
+    description = "開発用 KSP の全レベル記録を検証する。"
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = files(developmentJar, sourceSets["test"].output, configurations.testRuntimeClasspath)
+    useJUnitPlatform { includeTags("developmentKsp") }
+}
+
 tasks.test {
-    useJUnitPlatform()
+    dependsOn(testDevelopmentLogging)
+    useJUnitPlatform { excludeTags("developmentKsp") }
 }
 mavenPublishing {
     publishToMavenCentral()

@@ -2,16 +2,16 @@
 import io.gitlab.arturbosch.detekt.extensions.DetektExtension
 
 plugins {
-    id("com.android.application") version "8.8.0" apply false
-    id("com.android.library") version "8.8.0" apply false
+    id("com.android.application") version "8.13.2" apply false
+    id("com.android.library") version "8.13.2" apply false
 
-    // Kotlin 系は 1.9.24 で統一
-    kotlin("android") version "1.9.24" apply false
-    kotlin("kapt") version "1.9.24" apply false
-    kotlin("jvm") version "1.9.24" apply false
+    // Kotlin 系は 2.3.21 で統一
+    kotlin("android") version "2.3.21" apply false
+    kotlin("kapt") version "2.3.21" apply false
+    kotlin("jvm") version "2.3.21" apply false
     // dokka
     id("org.jetbrains.dokka") version "2.2.0"
-    id("io.gitlab.arturbosch.detekt") version "1.23.6"
+    id("io.gitlab.arturbosch.detekt") version "1.23.8"
     // KSP（バージョンは libs.versions.toml の plugins.ksp から取る）
     alias(libs.plugins.ksp) apply false
     // 追加：Maven Central公開用
@@ -26,7 +26,7 @@ subprojects {
     // 各モジュールに detekt 用依存関係を追加
     dependencies {
         // 公式のフォーマッタルール
-        add("detektPlugins", "io.gitlab.arturbosch.detekt:detekt-formatting:1.23.6")
+        add("detektPlugins", "io.gitlab.arturbosch.detekt:detekt-formatting:1.23.8")
 
         // あなたのカスタムルール
         add("detektPlugins", project(":androrm-detekt-rules"))

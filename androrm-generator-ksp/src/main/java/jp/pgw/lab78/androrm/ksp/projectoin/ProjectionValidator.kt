@@ -13,7 +13,7 @@ import jp.pgw.lab78.androrm.ksp.logging.CreateLogger.logger
  * @author Masahiro Inoue
  * @since 2026-04-17
  */
-class ProjectionValidator() : LoggerLike by logger {
+class ProjectionValidator : LoggerLike by logger {
 
     /**
      * ## プロジェクションのプロパティ検証メソッド

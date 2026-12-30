@@ -52,11 +52,12 @@ class ColumnDefaultValueValidator(private val columnAnnotationResolver: KspColum
             }
             hasError = true
             logError(
-                "Invalid @Column(defaultValue = \"$defaultValue\"). " +
+                "Invalid @Column(defaultValue). " +
                         "property='${property.simpleName.asString()}', " +
                         "type='${property.typeName()}', " +
                         "nullable=${property.isNullable()}, " +
-                        "source='${classDecl.qualifiedName?.asString()}'."
+                        "source='${classDecl.qualifiedName?.asString()}'.",
+                defaultValue
             )
         }
         return (!hasError).also { logTraceExiting(it) }

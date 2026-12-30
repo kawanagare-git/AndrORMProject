@@ -3,10 +3,12 @@ package jp.pgw.lab78.androrm.ksp
 import com.google.devtools.ksp.KspExperimental
 import com.google.devtools.ksp.getAllSuperTypes
 import com.google.devtools.ksp.processing.CodeGenerator
+import com.google.devtools.ksp.processing.Dependencies
 import com.google.devtools.ksp.processing.Resolver
 import com.google.devtools.ksp.processing.SymbolProcessor
 import com.google.devtools.ksp.symbol.KSAnnotated
 import com.google.devtools.ksp.symbol.KSClassDeclaration
+import com.google.devtools.ksp.symbol.KSFile
 import com.google.devtools.ksp.symbol.KSPropertyDeclaration
 import com.squareup.kotlinpoet.ClassName
 import jp.pgw.lab78.androrm.common.EntityConstants.DMLInterfaceEnum
@@ -151,6 +153,12 @@ class PropsProcessor(
         logTraceEntered(resolver)
         // 全プロジェクションクラスを取得
         val allProjectionClasses = projectionExtractor.findProjectionClasses(resolver)
+        // このラウンドのパッケージ指定を一度だけ取得し、名前解決と依存関係登録で共有する。
+        val packageFiles by lazy(LazyThreadSafetyMode.NONE) {
+            resolver.getSymbolsWithAnnotation(ENTITY_PACKAGE_INFO_FQN, false)
+                .filterIsInstance<KSFile>()
+                .toList()
+        }
         // 全プロジェクションクラスを捜査
         allProjectionClasses.forEach { classDecl ->
             if (!migrationDefaultValueValidator.validate(classDecl)) {
@@ -199,7 +207,7 @@ class PropsProcessor(
                         }
                         continue
                     }
-                    processSingleProjection(classDecl, definition, resolver)
+                    processSingleProjection(classDecl, definition, packageFiles)
                 }
             }
         }
@@ -214,20 +222,19 @@ class PropsProcessor(
      * #### プロパティ化 + @Function アノテーション付与を別メソッドで処理
      * @param classDecl @Projection が適用されたクラス
      * @param definition 対象 @Projection
-     * @param resolver KSP のアノテーション解析リゾルバ
+     * @param packageFiles このラウンドで取得したパッケージ指定ファイル
      * @author Masahiro Inoue
      * @since 2025-08-01
      */
     private fun processSingleProjection(
-        classDecl: KSClassDeclaration, definition: ProjectionDefinition, resolver: Resolver
+        classDecl: KSClassDeclaration,
+        definition: ProjectionDefinition,
+        packageFiles: List<KSFile>,
     ) {
-        logTraceEntered(classDecl, definition, resolver)
+        logTraceEntered(classDecl, definition, packageFiles)
         val packageName = interfaceResolver.resolvePackageNameFromAnnotation(
             classDecl,
-            resolver.getSymbolsWithAnnotation(
-                ENTITY_PACKAGE_INFO_FQN,
-                false,
-            ),
+            packageFiles.asSequence(),
             definition.andrOrmSubPackages.firstOrNull(),
             definition.customSubPackages,
         )
@@ -271,9 +278,27 @@ class PropsProcessor(
             tableAnnotationSpec = tableAnnotationSpec,
             normalProps = normalProps,
             functionProps = functionProps,
-            interfaces = interfaces
+            interfaces = interfaces,
+            dependencies = projectionDependencies(classDecl, definition, packageFiles),
         )
         logTraceExiting(createClassName)
+    }
+
+    /**
+     * 生成元と、出力パッケージの解決に使うファイルを KSP に登録する。
+     * パッケージ指定は後から追加され得るため、現在の候補が空でも集約型とする。
+     * 宣言元を特定できない場合は、入力未登録の生成物を作らないよう全入力を対象にする。
+     */
+    private fun projectionDependencies(
+        classDecl: KSClassDeclaration,
+        definition: ProjectionDefinition,
+        packageFiles: List<KSFile>,
+    ): Dependencies {
+        val source = classDecl.containingFile ?: return Dependencies.ALL_FILES
+        // サブパッケージ指定が空の場合は、宣言元のパッケージだけで決まる。
+        if (definition.andrOrmSubPackages.isEmpty()) return Dependencies(false, source)
+        val inputs = (listOf(source) + packageFiles).distinctBy { it.filePath }
+        return Dependencies(aggregating = true, sources = inputs.toTypedArray())
     }
 
     /**

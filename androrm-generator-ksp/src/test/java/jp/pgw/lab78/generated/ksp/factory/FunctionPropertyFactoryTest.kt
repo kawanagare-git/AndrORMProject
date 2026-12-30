@@ -246,9 +246,7 @@ class FunctionPropertyFactoryTest {
         try {
             method.invoke(target, functionProjection, properties)
         } catch (e: InvocationTargetException) {
-            val cause = e.targetException
-            if (cause is RuntimeException) throw cause
-            throw e
+            throw (e.targetException as? RuntimeException ?: e)
         }
     }
 

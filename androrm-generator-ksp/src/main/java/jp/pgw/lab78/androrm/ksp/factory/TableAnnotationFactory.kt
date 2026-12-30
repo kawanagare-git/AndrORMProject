@@ -19,8 +19,7 @@ import jp.pgw.lab78.androrm.ksp.logging.CreateLogger.logger
  * @author Masahiro Inoue
  * @since 2026-04-18
  */
-class TableAnnotationFactory(
-) : LoggerLike by logger {
+class TableAnnotationFactory : LoggerLike by logger {
 
     /**
      * ## アノテーション生成メソッド

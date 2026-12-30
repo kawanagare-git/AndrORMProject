@@ -5,6 +5,8 @@ plugins {
     jacoco
     // Maven Central公開用
     id("com.vanniktech.maven.publish")
+    // Kotlin の公開宣言と KDoc から、Maven 公開用の Javadoc JAR を生成する
+    id("org.jetbrains.dokka")
 }
 group = providers.gradleProperty("andrormGroup").get()
 version = providers.gradleProperty("andrormVersion").get()
@@ -28,6 +30,7 @@ dependencies {
     testImplementation(libs.detekt.test)
     testImplementation(libs.junit.jupiter.api)
     testRuntimeOnly(libs.junit.jupiter.engine)
+    testRuntimeOnly(libs.junit.platform.launcher)
     // ログ出力用に androrm-common を追加
     implementation(project(":androrm-common"))
 }

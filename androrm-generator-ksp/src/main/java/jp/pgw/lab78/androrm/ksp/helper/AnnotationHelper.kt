@@ -16,7 +16,7 @@ import jp.pgw.lab78.androrm.ksp.logging.CreateLogger.logger
  * @author Masahiro Inoue
  * @since 2026-02-27
  */
-class AnnotationHelper() : LoggerLike by logger {
+class AnnotationHelper : LoggerLike by logger {
     /**
      * ## アノテーション単純名表現取得
      * ### アノテーションと引数の完全修飾名を単純名へ変換した文字列表現を取得する
@@ -40,7 +40,7 @@ class AnnotationHelper() : LoggerLike by logger {
 
             else -> changeSimpleName(annotationSpec, annTypeFqn, annTypeSimple)
         }
-        logTraceEntered(result)
+        logTraceExiting(result)
         return result
     }
 
@@ -61,7 +61,7 @@ class AnnotationHelper() : LoggerLike by logger {
     ): String {
         logTraceEntered(annotationSpec, annTypeFqn, annTypeSimple)
         val result = annotationSpec.toString().replaceFirst("@$annTypeFqn", "@$annTypeSimple")
-        logTraceEntered(result)
+        logTraceExiting(result)
         return result
     }
 
@@ -81,7 +81,7 @@ class AnnotationHelper() : LoggerLike by logger {
             checkNotNull(ColumnFunction::class.qualifiedName) { CE00014 }
         val simpleClassName =
             checkNotNull(ColumnFunction::class.simpleName) { CE00015 }
-        logDebug("Replace string", "base = $annotationSpec", fqnClassName, "->", simpleClassName)
+        logDebug("Replace string", annotationSpec, fqnClassName, "->", simpleClassName)
         val result = annotationSpec.toString().replaceFirst(fqnClassName, simpleClassName)
         logTraceExiting(result)
         return result

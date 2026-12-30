@@ -14,7 +14,7 @@ import jp.pgw.lab78.androrm.ksp.logging.CreateLogger.logger
  * @author Masahiro Inoue
  * @since 2026-02-26
  */
-class TypeHelper() : LoggerLike by logger {
+class TypeHelper : LoggerLike by logger {
     /**
      * ## 型の単純名取得
      * ### プロパティの型から単純名を取得する

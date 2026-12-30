@@ -14,29 +14,26 @@ import jp.pgw.lab78.androrm.ksp.logging.DefaultLogMessageGenerator.generateWarni
 import jp.pgw.lab78.androrm.ksp.logging.LogUtils.concat
 import jp.pgw.lab78.androrm.ksp.logging.LogUtils.getMethodName
 import jp.pgw.lab78.androrm.ksp.logging.LogUtils.toSingleLineLogString
+import java.io.File
+import java.io.IOException
+import java.nio.file.InvalidPathException
 import java.nio.file.Path
 
 /**
  * ## 複合ロガー
- * ### KSP ロガーとファイルロガーの両方にログ出力するためのクラス
+ * 開発用の詳細ログをファイルに残す。配布版では警告・エラーの本文だけを通知する。
  * @param logger KSP のロガーインスタンス
- * @param fullFilePath ログを出力するファイルのパス
+ * @param consoleLogLevel 開発時のコンソール表示レベル。ファイルの記録対象には影響しない。
+ * @param fullFilePath 診断の出力先。未指定時はファイルを作成しない。
  * @author Masahiro Inoue
  * @since 2026-03-10
  */
 class CompositeLogger(
-    private val logger: KSPLogger,
-    private val consoleLogLevel: LogLevel = LogLevel.WARN,
-    private val fullFilePath: Path
+    logger: KSPLogger,
+    consoleLogLevel: LogLevel = LogLevel.WARN,
+    fullFilePath: Path?
 ) : LoggerLike {
-    /**
-     * ## コンストラクタ
-     * ### ログファイルのパスをサブディレクトリから構築するためのコンストラクタ
-     * @param logger KSP のロガーインスタンス
-     * @param subDirectories ログファイルのサブディレクトリ群
-     * @author Masahiro Inoue
-     * @since 2026-03-10
-     */
+    /** モジュールの指定がある場合にだけ診断ファイルのパスを組み立てる。 */
     constructor(
         logger: KSPLogger,
         consoleLogLevel: LogLevel,
@@ -44,165 +41,117 @@ class CompositeLogger(
         vararg subDirectories: String
     ) : this(
         logger, consoleLogLevel,
-        Path.of(moduleDir, *subDirectories, KSP.logFilename)
-            .also { logger.warn("output path = ${it.toAbsolutePath()}") }
+        diagnosticPath(logger, moduleDir, subDirectories)
     )
 
-    /** ロガーのリスト。KSP ロガーとファイルロガーの両方を保持する */
-    private val loggers: List<LoggerLike> = listOf(
-        KspDelegatingLogger(logger),
-        FileDelegatingLogger(fullFilePath)
-    )
+    private val console = KspDelegatingLogger(logger, consoleLogLevel)
+    private val file = fullFilePath?.let { FileDelegatingLogger(it) }
+    private var fileFailed = false
 
-    /**
-     * ## インフォメーションログ出力メソッド
-     * ### エラー発生時のログ出力用の簡易メソッド
-     * @param infoMessage 出力メッセージ
-     * @param details 表示情報
-     * @author Masahiro Inoue
-     * @since 2026-03-10
-     */
+    /** 出力先がない場合や配布版では内部情報を文字列化しない。 */
+    private val detailed = CreateLogger.isDevelopment && file != null
+
+    /** コンソール側の表示レベルにかかわらず、ファイルにも同じメッセージを渡す。 */
+    private inline fun dispatch(action: (LoggerLike) -> Unit) {
+        action(console)
+        if (!fileFailed) accessFile { action(it) }
+    }
+
+    /** 解析時だけ補足引数を一行にまとめる。 */
+    private fun withDetails(message: String, details: Array<out Any>): String =
+        if (details.isEmpty()) message
+        else "$message: ${concat(details.toList(), ARGUMENT_DELIMITER).toSingleLineLogString()}"
+
+    /** 開発時の処理状況を記録する。 */
     override fun logInfo(infoMessage: String, vararg details: Any) {
-        val methodName = getMethodName()
-        loggers.forEach {
-            it.logInfo(
-                generateInfoMessage(infoMessage, methodName),
-                concat(details.toList(), ARGUMENT_DELIMITER).toSingleLineLogString()
-            )
-        }
+        if (!detailed) return
+        val message = withDetails(generateInfoMessage(infoMessage, getMethodName()), details)
+        dispatch { it.logInfo(message) }
     }
 
-    /**
-     * ## ログ出力メソッド入口
-     * ### メソッド実行時のログ出力用の簡易メソッド
-     * @param infoMessage メソッド実行前の情報メッセージ
-     * @author Masahiro Inoue
-     * @since 2026-03-10
-     */
+    /** 処理の開始を記録する。 */
     override fun logInfoEntered(infoMessage: String) {
-        val methodName = getMethodName()
-        loggers.forEach {
-            it.logInfoEntered("${generateInfoMessage(infoMessage, methodName)}: ${ENTERED.tag}")
-        }
+        if (!detailed) return
+        val message = "${generateInfoMessage(infoMessage, getMethodName())}: ${ENTERED.tag}"
+        dispatch { it.logInfoEntered(message) }
     }
 
-    /**
-     * ## ログ出力メソッド出口
-     * ### メソッド完了時のログ出力用の簡易メソッド
-     * @param infoMessage メソッド実行結果の情報メッセージ
-     * @author Masahiro Inoue
-     * @since 2026-03-10
-     */
+    /** 処理の終了を記録する。 */
     override fun logInfoExiting(infoMessage: String) {
-        val methodName = getMethodName()
-        loggers.forEach {
-            it.logInfoExiting("${generateInfoMessage(infoMessage, methodName)}: ${EXITING.tag}")
-        }
+        if (!detailed) return
+        val message = "${generateInfoMessage(infoMessage, getMethodName())}: ${EXITING.tag}"
+        dispatch { it.logInfoExiting(message) }
     }
 
-    /**
-     * ## ワーニングログ出力メソッド
-     * ### エラー発生時のログ出力用の簡易メソッド
-     * @param warnMessage 出力メッセージ
-     * @param details 表示情報
-     * @author Masahiro Inoue
-     * @since 2026-03-10
-     */
+    /** 警告は両版で通知し、開発用に限り呼び出し元と補足情報を含める。 */
     override fun logWarning(warnMessage: String, vararg details: Any) {
-        val methodName = getMethodName()
-        loggers.forEach {
-            it.logWarning(
-                generateWarningMessage(warnMessage, methodName),
-                concat(details.toList(), ARGUMENT_DELIMITER).toSingleLineLogString()
-            )
+        val message = if (detailed) {
+            withDetails(generateWarningMessage(warnMessage, getMethodName()), details)
+        } else {
+            "${KSP.tag} WARN: ${warnMessage.toSingleLineLogString()}"
         }
+        dispatch { it.logWarning(message) }
     }
 
-    /**
-     * ## エラーログ出力メソッド
-     * ### エラー発生時のログ出力用の簡易メソッド
-     * @param errMessage 出力メッセージ
-     * @param details 表示情報
-     * @author Masahiro Inoue
-     * @since 2026-03-10
-     */
+    /** エラーは両版で通知し、開発用に限り呼び出し元と補足情報を含める。 */
     override fun logError(errMessage: String, vararg details: Any) {
-        val methodName = getMethodName()
-        loggers.forEach {
-            it.logError(
-                generateErrorMessage(errMessage, methodName),
-                concat(details.toList(), ARGUMENT_DELIMITER).toSingleLineLogString()
-            )
+        val message = if (detailed) {
+            withDetails(generateErrorMessage(errMessage, getMethodName()), details)
+        } else {
+            "${KSP.tag} ERROR: ${errMessage.toSingleLineLogString()}"
         }
+        dispatch { it.logError(message) }
     }
 
-    /**
-     * ## デバッグログ出力メソッド
-     * ### デバッグログ出力用の簡易メソッド
-     * @param debugMessage 出力メッセージ
-     * @param details メソッド引数群
-     * @author Masahiro Inoue
-     * @since 2026-03-31
-     */
+    /** デバッグ用の値を開発時だけ記録する。 */
     override fun logDebug(debugMessage: String, vararg details: Any) {
-        val methodName = getMethodName()
-        loggers.forEach {
-            it.logDebug(
-                generateDebugMessage(debugMessage, methodName),
-                concat(details.toList(), ARGUMENT_DELIMITER).toSingleLineLogString()
-            )
-        }
+        if (!detailed) return
+        val message = withDetails(generateDebugMessage(debugMessage, getMethodName()), details)
+        dispatch { it.logDebug(message) }
     }
 
-    /**
-     * ## トレースエントリーログ出力メソッド
-     * ### メソッド実行時のトレースログ出力用の簡易メソッド
-     * @param details メソッド引数群
-     * @author Masahiro Inoue
-     * @since 2026-03-10
-     */
+    /** メソッドの入口と引数を開発時だけ記録する。 */
     override fun logTraceEntered(vararg details: Any) {
-        loggers.forEach {
-            it.logTraceEntered(
-                "${generateTraceMessage(getMethodName())}: ${ENTERED.tag}" +
-                        if (details.isEmpty()) {
-                            ""
-                        } else {
-                            ": ${
-                                concat(details.toList(), ARGUMENT_DELIMITER)
-                                    .toSingleLineLogString()
-                            }"
-                        }
-            )
-        }
+        if (!detailed) return
+        val message = withDetails("${generateTraceMessage(getMethodName())}: ${ENTERED.tag}", details)
+        dispatch { it.logTraceEntered(message) }
     }
 
-    /**
-     * ## トレースイグジットログ出力メソッド
-     * ### メソッド完了時のトレースログ出力用の簡易メソッド
-     * @param result メソッド実行結果
-     * @author Masahiro Inoue
-     * @since 2026-03-10
-     */
+    /** メソッドの出口と結果を開発時だけ記録する。 */
     override fun logTraceExiting(result: Any?) {
-        val methodName = getMethodName()
-        loggers.forEach { it ->
-            it.logTraceExiting(
-                "${generateTraceMessage(methodName)}: ${EXITING.tag}" +
-                        (result?.let { res -> ": ${res.toSingleLineLogString()}" } ?: "")
-            )
+        if (!detailed) return
+        val message = "${generateTraceMessage(getMethodName())}: ${EXITING.tag}" +
+                (result?.let { ": ${it.toSingleLineLogString()}" } ?: "")
+        dispatch { it.logTraceExiting(message) }
+    }
+
+    /** ファイル障害はパスを含む例外文を転記せず、KSP のエラーとして一度だけ通知する。 */
+    private inline fun accessFile(action: (FileDelegatingLogger) -> Unit) {
+        val target = file ?: return
+        try {
+            action(target)
+        } catch (_: IOException) {
+            if (!fileFailed) {
+                fileFailed = true
+                console.logError("${KSP.tag} ERROR: Cannot write the KSP log. Check androrm.moduleDir and write permissions.")
+            }
         }
     }
 
-    /**
-     * ## クローズメソッド
-     * ### ロガーが AutoCloseable を実装している場合はクローズする
-     * @author Masahiro Inoue
-     * @since 2026-03-13
-     */
+    /** 書き込みに失敗した場合も開いたファイルを解放する。 */
     override fun close() {
-        loggers.forEach { logger ->
-            logger.close()
-        }
+        accessFile { it.close() }
+        console.close()
+    }
+}
+
+/** 未指定時はパスを組み立てない。不正なパスは設定名だけを通知する。 */
+private fun diagnosticPath(logger: KSPLogger, moduleDir: String, subDirectories: Array<out String>): Path? {
+    if (moduleDir.isBlank()) return null
+    return try {
+        Path.of(moduleDir, subDirectories.joinToString(File.separator), KSP.logFilename)
+    } catch (_: InvalidPathException) {
+        logger.error("${KSP.tag} ERROR: Invalid androrm.moduleDir. Specify a valid module directory.")
+        null
     }
 }

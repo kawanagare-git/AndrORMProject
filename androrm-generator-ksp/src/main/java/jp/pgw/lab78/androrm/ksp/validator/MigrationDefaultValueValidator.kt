@@ -43,10 +43,11 @@ class MigrationDefaultValueValidator : LoggerLike by logger {
             }
             hasError = true
             logError(
-                "Invalid @MigrationDefault(\"$migrationDefault\"). " +
+                "Invalid @MigrationDefault. " +
                         "entity='${classDecl.qualifiedName?.asString()}', " +
                         "property='${property.simpleName.asString()}', " +
-                        "type='$typeName', nullable=${property.type.resolve().isMarkedNullable}."
+                        "type='$typeName', nullable=${property.type.resolve().isMarkedNullable}.",
+                migrationDefault
             )
         }
         return !hasError

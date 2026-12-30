@@ -131,13 +131,10 @@ class ColumnDefaultValueValidatorInterfaceTest {
         )
 
         assertFalse(actual)
+        // エラーの対象は実装先とし、配布版の本文に既定値を含めない。
         verify(kspLogger).error(
-            org.mockito.kotlin.check<String> { message ->
-                assertTrue(message.contains("enabled"))
-                assertTrue(message.contains("kotlin.Boolean"))
-                assertTrue(message.contains("true"))
-            },
-            anyOrNull(),
+            "[AndrORM-KSP] ERROR: Invalid @Column(defaultValue). " +
+                    "property='enabled', type='kotlin.Boolean', nullable=false, source='test.Product'."
         )
     }
 

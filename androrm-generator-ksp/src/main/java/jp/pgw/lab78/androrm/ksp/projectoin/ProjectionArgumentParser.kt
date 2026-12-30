@@ -22,7 +22,7 @@ import jp.pgw.lab78.shared.library.Utils.isNull
  * @author Masahiro Inoue
  * @since 2026-04-17
  */
-class ProjectionArgumentParser() : LoggerLike by logger {
+class ProjectionArgumentParser : LoggerLike by logger {
     /**
      * ## Projection引数解析用定数
      * ### アノテーション引数名と既定値を保持する
@@ -191,7 +191,7 @@ class ProjectionArgumentParser() : LoggerLike by logger {
      * ## KSAnnotation から指定された名前の引数を型 T として抽出する拡張関数
      * ### この関数は、KSAnnotation オブジェクトから指定された名前の引数を検索し、その値を型 T として返します。
      * ### 引数が見つからない場合や、型が一致しない場合は null を返します。
-     * ### 特に、T が Enum 型の場合は、KSType から Enum 名を抽出して適切に変換します。
+     * ### T が Enum 型の場合、KSP1 の KSType または KSP2 の KSClassDeclaration から列挙定数名を取得します。
      * @param name 抽出する引数の名前
      * @return 引数の値を型 T として返す。引数が見つからない場合や型が一致しない場合は null を返す。
      * @throws IllegalArgumentException 列挙型の引数値が定義済みの定数と一致しない場合
@@ -208,15 +208,18 @@ class ProjectionArgumentParser() : LoggerLike by logger {
             logTraceExiting(UNKNOWN)
             return null
         }
-        // T が Enum 型の場合、KSType から Enum 名を抽出して適切に変換
         if (T::class.java.isEnum) {
-            val ksType = argValue as? KSType ?: run {
-                logTraceExiting(UNKNOWN)
-                return null
+            // KSP1 は列挙定数の型、KSP2 は列挙定数の宣言を返す。
+            val declaration = when (argValue) {
+                is KSType -> argValue.declaration
+                is KSClassDeclaration -> argValue
+                else -> {
+                    logTraceExiting(UNKNOWN)
+                    return null
+                }
             }
-            // KSType から Enum 名を抽出して、Java の Enum.valueOf を使用して T 型の Enum 値に変換
-            val enumName = ksType.declaration.simpleName.asString()
-            // KSType から Enum 名を抽出して、Java の Enum.valueOf を使用して T 型の Enum 値に変換
+            // 宣言の単純名から、Java の Enum.valueOf を使用して T 型の Enum 値に変換
+            val enumName = declaration.simpleName.asString()
             @Suppress("UNCHECKED_CAST")
             val result =
                 java.lang.Enum.valueOf(T::class.java as Class<out Enum<*>>, enumName) as T
